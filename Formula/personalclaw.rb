@@ -48,6 +48,8 @@ class Personalclaw < Formula
   desc "Self-hosted personal AI agent - chat via Slack, dashboard, or CLI"
   homepage "https://personalclaw.dev"
   # A release bump rewrites THIS url and the sha256 below, and nothing else in the file.
+  # .github/workflows/bump.yml does that every morning from PyPI, checked by formula.yml's
+  # own steps before main gets it (.github/scripts/bump_formula.py says what it refuses).
   # The opaque `packages/<a>/<b>/<digest>/` path is mandatory — `brew style`'s
   # FormulaAudit/PyPiUrls cop rejects the predictable `packages/source/p/...` form — so the
   # path cannot be derived from the version by hand. Regenerate both lines with:
