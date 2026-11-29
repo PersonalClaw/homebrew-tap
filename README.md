@@ -95,10 +95,28 @@ Those get reproducibility by resolving from a locked package set instead of from
 
 A release bump touches exactly two lines of `Formula/personalclaw.rb`: `url` and `sha256`.
 
+`.github/workflows/bump.yml` does it every morning, and on demand (Run workflow). It acts
+only on a published, non-prerelease `vX.Y.Z` release of PersonalClaw/PersonalClaw whose version
+is PyPI's newest, and only when PyPI's digest, the downloaded sdist and that release's
+`personalclaw-X.Y.Z.tar.gz` asset digest are one sha256 (`.github/scripts/bump_formula.py`
+says what else it refuses: a downgrade, any change outside the two lines). `gh attestation
+verify` then requires the sdist's build provenance to be PersonalClaw's release workflow at
+that tag.
+
+The job commits the two lines and runs formula.yml's own steps against that commit on a fresh
+macOS runner, with a read-only token that the checkout doesn't keep. Only when they pass does a
+second job, the one with write access and no third-party code, remake the same two lines and
+push them to `main` as a fast-forward. It pushes instead of opening a pull request: Actions
+can't open pull requests here, and a push made with the workflow's token wouldn't start
+formula.yml, so the checks run before `main` has the commit. A red run leaves `main` as it was.
+
+By hand, the same two lines come from PyPI.
+
 The `url` cannot be edited by hand from the version alone. `brew style`'s
 `FormulaAudit/PyPiUrls` cop requires the opaque `files.pythonhosted.org/packages/<a>/<b>/<digest>/`
 form and rejects the predictable `packages/source/p/personalclaw/` path, so the new path has
-to be read back from PyPI. This prints both replacement lines:
+to be read back from PyPI. `python3 -I .github/scripts/bump_formula.py` rewrites both lines in
+place for the newest release, with the checks above, or this prints them for any version:
 
 ```bash
 VERSION=0.2.0

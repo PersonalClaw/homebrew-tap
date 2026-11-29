@@ -1,0 +1,168 @@
+# The per-release bump: the formula follows PersonalClaw's newest release.
+#
+# .github/scripts/bump_formula.py rewrites the formula's url and sha256 lines and nothing else.
+# It acts only on a published, non-prerelease vX.Y.Z release of PersonalClaw/PersonalClaw whose
+# version is PyPI's newest, and only when PyPI's digest, the downloaded sdist and the release
+# asset's digest are one sha256 (see its docstring). `gh attestation verify` then requires the
+# file's build provenance to be PersonalClaw/PersonalClaw's release workflow at that tag. Two jobs:
+#
+# - `check` makes that commit and runs formula.yml's own steps against it on a fresh macOS
+#   runner. Its token is read-only and is not kept in the checkout, because `brew install`
+#   resolves and builds PersonalClaw's dependencies from PyPI, which is other people's code.
+# - `push` runs only when `check` passed. It remakes the same two lines on the same main commit,
+#   requires the file to hash as `check`'s did, and pushes it to main as a fast-forward. It runs
+#   no third-party code.
+#
+# It pushes rather than opening a pull request: this repository does not let Actions open pull
+# requests, and a push made with GITHUB_TOKEN would not start formula.yml anyway, so the checks
+# run here, before main has the commit. A red run leaves main as it was.
+#
+# Keep `check`'s steps from "brew style" to "SPA is bundled" the same as formula.yml's.
+name: bump
+
+on:
+  # Daily: a release reaches the tap the morning after it reaches PyPI.
+  schedule:
+    - cron: "23 6 * * *"
+  # On demand, the same run: there is no version to pick, since only the newest release
+  # passes the checks.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: bump
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.bump.outputs.changed }}
+      version: ${{ steps.bump.outputs.version }}
+      base: ${{ steps.base.outputs.sha }}
+      formula: ${{ steps.commit.outputs.formula }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: the main commit this run starts from
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: point the formula at the newest release (bump_formula.py)
+        id: bump
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOWNLOAD: ${{ runner.temp }}/personalclaw-sdist.tar.gz
+        run: python3 -I .github/scripts/bump_formula.py
+
+      - name: the sdist was built by PersonalClaw's release workflow at that tag
+        if: steps.bump.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.bump.outputs.version }}
+        run: |
+          gh attestation verify "$RUNNER_TEMP/personalclaw-sdist.tar.gz" \
+            --repo PersonalClaw/PersonalClaw \
+            --signer-workflow PersonalClaw/PersonalClaw/.github/workflows/release.yml \
+            --source-ref "refs/tags/v$V" \
+            --deny-self-hosted-runners
+
+      - name: commit it here (the tap below reads the commit)
+        id: commit
+        if: steps.bump.outputs.changed == 'true'
+        env:
+          V: ${{ steps.bump.outputs.version }}
+        run: |
+          [ "$(git diff --numstat)" = "$(printf '2\t2\tFormula/personalclaw.rb')" ] || { git diff; exit 1; }
+          echo "formula=$(shasum -a 256 Formula/personalclaw.rb | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -s -m "improvement: personalclaw $V" -- Formula/personalclaw.rb
+
+      # From here to "SPA is bundled": formula.yml's steps, against the commit above.
+      - name: brew style
+        if: steps.bump.outputs.changed == 'true'
+        run: brew style --except-cops=FormulaAudit/InstallSteps Formula/personalclaw.rb
+
+      - name: Tap this checkout
+        if: steps.bump.outputs.changed == 'true'
+        run: brew tap PersonalClaw/tap "file://$PWD"
+
+      - name: brew install personalclaw/tap/personalclaw
+        if: steps.bump.outputs.changed == 'true'
+        run: brew install personalclaw/tap/personalclaw
+
+      - name: personalclaw --version
+        if: steps.bump.outputs.changed == 'true'
+        env:
+          V: ${{ steps.bump.outputs.version }}
+        run: |
+          which personalclaw
+          personalclaw --version
+          personalclaw --version | grep -F "personalclaw $V"
+
+      - name: brew test
+        if: steps.bump.outputs.changed == 'true'
+        run: brew test personalclaw
+
+      - name: SPA is bundled
+        if: steps.bump.outputs.changed == 'true'
+        run: |
+          "$(brew --prefix personalclaw)/libexec/venv/bin/python" - <<'PY'
+          import pathlib
+
+          import personalclaw
+
+          dist = pathlib.Path(personalclaw.__file__).parent / "static" / "dist"
+          files = list(dist.rglob("*")) if dist.exists() else []
+          print(f"SPA files: {len(files)}")
+          assert files, f"no SPA bundled at {dist}"
+          PY
+
+  push:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      # The one write: the fast-forward push to main.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.base }}
+
+      # The same checks again, pinned to check's version: if PyPI moved on in between, this
+      # refuses and the next run starts over.
+      - name: the same two lines, on the same main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          DOWNLOAD: ${{ runner.temp }}/personalclaw-sdist.tar.gz
+          FORMULA_SHA: ${{ needs.check.outputs.formula }}
+        run: |
+          python3 -I .github/scripts/bump_formula.py
+          [ "$(git diff --numstat)" = "$(printf '2\t2\tFormula/personalclaw.rb')" ] || { git diff; exit 1; }
+          got=$(sha256sum Formula/personalclaw.rb | cut -d' ' -f1)
+          [ "$got" = "$FORMULA_SHA" ] || { echo "the formula hashes to $got here, $FORMULA_SHA in check"; exit 1; }
+          gh attestation verify "$RUNNER_TEMP/personalclaw-sdist.tar.gz" \
+            --repo PersonalClaw/PersonalClaw \
+            --signer-workflow PersonalClaw/PersonalClaw/.github/workflows/release.yml \
+            --source-ref "refs/tags/v$VERSION" \
+            --deny-self-hosted-runners
+
+      # A fast-forward only: if main moved while this ran, the push is refused and the next run
+      # starts from the new main.
+      - name: push to main
+        env:
+          V: ${{ needs.check.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -s -m "improvement: personalclaw $V" -- Formula/personalclaw.rb
+          git push origin HEAD:refs/heads/main
