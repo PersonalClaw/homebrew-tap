@@ -29,6 +29,21 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # bump.yml runs this file's steps on the commit it is about to push, since a push made with
+      # its token does not start this workflow. Every step here but the checkout and this one has
+      # to be there too, by name, with the same `run`, in this order.
+      - name: bump.yml runs this file's steps
+        run: |
+          ruby -ryaml -e '
+            mine = YAML.load_file(".github/workflows/formula.yml")["jobs"]["formula"]["steps"]
+            bump = YAML.load_file(".github/workflows/bump.yml")["jobs"]["check"]["steps"]
+            want = mine.reject { |x| x["uses"] || x["name"] == "bump.yml runs this file\x27s steps" }
+            names = want.map { |x| x["name"] }
+            got = bump.select { |x| names.include?(x["name"]) }
+            abort("bump.yml has #{got.map { |x| x["name"] }}, formula.yml #{names}") unless got.map { |x| x["name"] } == names
+            want.zip(got).each { |x, y| abort("#{x["name"]}: bump.yml runs something else") unless x["run"] == y["run"] }
+            puts "bump.yml runs formula.yml\x27s #{names.size} steps"'
+
       # One cop is skipped, deliberately and by name. FormulaAudit/InstallSteps asks every
       # formula to replace `def post_install` with the declarative `post_install_steps` DSL —
       # whose vocabulary is a fixed set of named actions (`create_symlink`,
