@@ -21,8 +21,11 @@ After the rewrite, the file may differ from what was read in those two lines onl
 then checks the downloaded file's build provenance with `gh attestation verify` (DOWNLOAD names
 where the file is kept for that).
 
+A formula already at the newest release gets the same checks, so every run checks the chain,
+bump or not.
+
 Writes `changed`, `version` and `previous` to $GITHUB_OUTPUT when it is set. Exits 0 when the
-formula is already current, and 1, saying why, on anything it refuses.
+formula is already current and checks out, and 1, saying why, on anything it refuses.
 """
 
 import hashlib
@@ -158,18 +161,22 @@ def main():
     version, url, sha = newest_on_pypi(wanted)
     if as_tuple(version) < as_tuple(previous):
         refuse(f"PyPI's newest, {version}, is older than the formula's {previous}")
-    if url == current_url and SHA_LINE.match(lines[s]).group(1) == sha:
-        print(f"the formula is already at {version}")
-        write_outputs(changed="false", version=version, previous=previous)
-        return
-    if url == current_url:
+    current_sha = SHA_LINE.match(lines[s]).group(1)
+    if url == current_url and current_sha != sha:
         refuse(f"{version}'s url is the formula's but its sha256 is not")
+    # Checked whether or not a bump is due: a formula already at the newest release is held to
+    # the same release, digest and download checks (and the workflow's attestation check) as a
+    # bump, so a run with nothing to do still shows the chain holds.
     on_github = release_digest(version)
     if on_github != sha:
         refuse(f"the v{version} release's sdist digest is {on_github}, PyPI's is {sha}")
     got = download(url, os.environ.get("DOWNLOAD", ""))
     if got != sha:
         refuse(f"the downloaded sdist hashes to {got}, PyPI and the release say {sha}")
+    if url == current_url:
+        print(f"the formula is already at {version}: PyPI, v{version}'s release and the file agree")
+        write_outputs(changed="false", version=version, previous=previous)
+        return
 
     lines[u] = f'  url "{url}"'
     lines[s] = f'  sha256 "{sha}"'

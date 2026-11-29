@@ -17,7 +17,8 @@
 # requests, and a push made with GITHUB_TOKEN would not start formula.yml anyway, so the checks
 # run here, before main has the commit. A red run leaves main as it was.
 #
-# Keep `check`'s steps from "brew style" to "SPA is bundled" the same as formula.yml's.
+# `check` runs formula.yml's steps, by name and with the same `run`, in formula.yml's order;
+# formula.yml's "bump.yml runs this file's steps" fails when the two drift apart.
 name: bump
 
 on:
@@ -61,8 +62,8 @@ jobs:
           DOWNLOAD: ${{ runner.temp }}/personalclaw-sdist.tar.gz
         run: python3 -I .github/scripts/bump_formula.py
 
+      # Every run, bump or not: with nothing to bump, it checks the formula's current sdist.
       - name: the sdist was built by PersonalClaw's release workflow at that tag
-        if: steps.bump.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           V: ${{ steps.bump.outputs.version }}
@@ -100,16 +101,20 @@ jobs:
 
       - name: personalclaw --version
         if: steps.bump.outputs.changed == 'true'
-        env:
-          V: ${{ steps.bump.outputs.version }}
         run: |
           which personalclaw
           personalclaw --version
-          personalclaw --version | grep -F "personalclaw $V"
 
       - name: brew test
         if: steps.bump.outputs.changed == 'true'
         run: brew test personalclaw
+
+      # Not one of formula.yml's steps: the keg installed is the version the bump names.
+      - name: the installed personalclaw is the new version
+        if: steps.bump.outputs.changed == 'true'
+        env:
+          V: ${{ steps.bump.outputs.version }}
+        run: personalclaw --version | grep -F "personalclaw $V"
 
       - name: SPA is bundled
         if: steps.bump.outputs.changed == 'true'

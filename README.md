@@ -110,6 +110,14 @@ push them to `main` as a fast-forward. It pushes instead of opening a pull reque
 can't open pull requests here, and a push made with the workflow's token wouldn't start
 formula.yml, so the checks run before `main` has the commit. A red run leaves `main` as it was.
 
+A run with nothing to bump still checks the formula's current sdist the same way (PyPI's
+digest, the release asset's, the download and `gh attestation verify`), so every morning shows
+the chain holds, not only release mornings.
+
+GitHub turns off a public repository's scheduled workflows after 60 days with no activity in
+it. A quiet stretch between releases can stop the bump without a word: if the Actions tab says
+`bump` is disabled, enable it there and run it once by hand.
+
 By hand, the same two lines come from PyPI.
 
 The `url` cannot be edited by hand from the version alone. `brew style`'s
