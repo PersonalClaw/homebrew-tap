@@ -62,8 +62,8 @@ class Personalclaw < Formula
   # Deliberately NO `head` spec. A git checkout has no built SPA (`static/dist` is a symlink
   # produced by `make web-build`, which needs Node), so `--HEAD` would install a gateway that
   # serves no dashboard. One install path that works beats two where one is a trap.
-  url "https://files.pythonhosted.org/packages/d1/dc/6d8be2e0ab50859f7ec6356945fa30a2982ebcdb2baf36936e930c74bc95/personalclaw-0.4.2.tar.gz"
-  sha256 "6ea2d432a496f28a2fc81434e21fcb8a947e80ec9712058246ba5b8bba57e659"
+  url "https://files.pythonhosted.org/packages/22/bc/04fc94472d5d5657cc3aee8a30f438a212385776e61f23e9e0edb8de4b32/personalclaw-0.4.3.tar.gz"
+  sha256 "68ded8ee63f67b60dc68e6d4a50b6b464205c27b6c122f9f6d14290a0d325514"
   license "MIT"
 
   livecheck do
